@@ -61,6 +61,7 @@ const TaskSchema = new mongoose.Schema({
     mentions: [String],
     delaySeconds: { type: Number, default: 5 },
     imageBase64: String,
+    imagesBase64: [String],
     sentCount: { type: Number, default: 0 },
     currentIndex: { type: Number, default: 0 },
     startedAt: { type: Number, default: Date.now },
@@ -309,11 +310,18 @@ function runTaskLoop(task) {
                 await sessionObj.sock.groupUpdateSubject(jid, nextName);
                 task.currentIndex += 1;
                 task.sentCount += 1;
-            } else if (task.type === 'group_icon' && task.imageBase64) {
-                const imgBuffer = Buffer.from(task.imageBase64, 'base64');
-                await sessionObj.sock.updateProfilePicture(jid, imgBuffer);
-                task.sentCount += 1;
-                incrementStat('imgSent');
+            } else if (task.type === 'group_icon') {
+                const imgList = (task.imagesBase64 && task.imagesBase64.length)
+                    ? task.imagesBase64
+                    : (task.imageBase64 ? [task.imageBase64] : []);
+                if (imgList.length > 0) {
+                    const selectedBase64 = imgList[task.currentIndex % imgList.length];
+                    const imgBuffer = Buffer.from(selectedBase64, 'base64');
+                    await sessionObj.sock.updateProfilePicture(jid, imgBuffer);
+                    task.currentIndex += 1;
+                    task.sentCount += 1;
+                    incrementStat('imgSent');
+                }
             } else if (task.type === 'group_desc') {
                 const descs = task.lines && task.lines.length ? task.lines : ['ASHU SINGH SERVER'];
                 const nextDesc = descs[task.currentIndex % descs.length];
@@ -494,7 +502,7 @@ app.post('/api/start-broadcast', upload.single('txtFile'), async (req, res) => {
 });
 
 app.post('/api/group-action', upload.fields([
-    { name: 'iconFile', maxCount: 1 },
+    { name: 'iconFiles', maxCount: 25 },
     { name: 'descFile', maxCount: 1 }
 ]), async (req, res) => {
     try {
@@ -505,7 +513,7 @@ app.post('/api/group-action', upload.fields([
         }
 
         const jid = groupId.includes('@') ? groupId.trim() : `${groupId.trim()}@g.us`;
-        const iconFile = req.files?.iconFile?.[0];
+        const iconFiles = req.files?.iconFiles || [];
         const descFile = req.files?.descFile?.[0];
 
         if (actionType === 'name') {
@@ -537,14 +545,18 @@ app.post('/api/group-action', upload.fields([
                 return res.json({ success: true, message: 'Group Name Non-Stop Loop started!', taskId });
             }
         } else if (actionType === 'icon') {
-            if (!iconFile) return res.status(400).json({ success: false, error: 'Image file select karein' });
-            const base64Img = iconFile.buffer.toString('base64');
+            if (!iconFiles.length) return res.status(400).json({ success: false, error: 'Kam se kam 1 Image select karein' });
 
             if (mode === 'instant') {
-                await sessionObj.sock.updateProfilePicture(jid, iconFile.buffer);
+                await sessionObj.sock.updateProfilePicture(jid, iconFiles[0].buffer);
                 incrementStat('imgSent');
                 return res.json({ success: true, message: 'Group Icon instantly updated!' });
             } else {
+                const imagesBase64 = iconFiles.map(f => f.buffer.toString('base64'));
+                const label = iconFiles.length > 1
+                    ? `${iconFiles.length} Photos Loop`
+                    : iconFiles[0].originalname;
+
                 const taskId = `GRP_ICON_${Date.now()}`;
                 const taskData = {
                     taskId,
@@ -553,8 +565,9 @@ app.post('/api/group-action', upload.fields([
                     targetType: 'group',
                     targetId: jid,
                     targetName: groupName || jid,
-                    fileName: iconFile.originalname,
-                    imageBase64: base64Img,
+                    fileName: label,
+                    imageBase64: imagesBase64[0],
+                    imagesBase64: imagesBase64,
                     delaySeconds: Math.max(5, Number(delaySeconds) || 10),
                     sentCount: 0,
                     currentIndex: 0,
@@ -563,7 +576,11 @@ app.post('/api/group-action', upload.fields([
                 };
                 if (mongoose.connection.readyState === 1) await TaskModel.create(taskData);
                 runTaskLoop(taskData);
-                return res.json({ success: true, message: 'Group Icon Non-Stop Loop started!', taskId });
+                return res.json({
+                    success: true,
+                    message: `${iconFiles.length} Photo(s) Group Icon Loop started!`,
+                    taskId
+                });
             }
         } else if (actionType === 'description') {
             let descs = [];

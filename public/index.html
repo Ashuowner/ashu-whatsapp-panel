@@ -1,3 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ASHU SINGH • WHATSAPP SERVER</title>
+    <style>
+        :root {
+            --bg-dark: #070b14;
+            --card-bg: #0f1626;
+            --input-bg: #151e32;
+            --neon-green: #00ff88;
+            --neon-blue: #2563eb;
+            --neon-cyan: #00e5ff;
+            --neon-red: #ff3b5c;
+            --text-main: #ffffff;
+            --text-muted: #8b9bb4;
+            --border-glow: rgba(0, 255, 136, 0.35);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            padding-bottom: 85px;
+            min-height: 100vh;
+            background-image: radial-gradient(circle at 50% 0%, #102a2e 0%, #070b14 60%);
+        }
+
+        /* Top Header */
+        .top-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 16px;
+            background: rgba(10, 15, 28, 0.95);
+            border-bottom: 1px solid rgba(0, 255, 136, 0.2);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            backdrop-filter: blur(10px);
+        }
+
+        .brand-logo {
+            font-size: 18px;
+            font-weight: 800;
+            letter-spacing: 2px;
+            color: var(--neon-green);
+            text-shadow: 0 0 12px rgba(0, 255, 136, 0.8);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            background: var(--neon-green);
+            border-radius: 50%;
+            box-shadow: 0 0 10px var(--neon-green);
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.3); opacity: 0.6; }
+        }
+
+        .container {
+            max-width: 520px;
+            margin: 0 auto;
+            padding: 14px;
+        }
+
+        .tab-section {
+            display: none;
+            animation: fadeIn 0.25s ease;
+        }
+
+        .tab-section.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Cards & Containers */
+        .neon-card {
+            background: var(--card-bg);
+            border: 1.5px solid var(--border-glow);
+            border-radius: 16px;
+            padding: 18px;
+            margin-bottom: 14px;
+            box-shadow: 0 0 20px rgba(0, 255, 136, 0.08);
+        }
+
+        .hero-box {
+            text-align: center;
+            background: linear-gradient(180deg, rgba(0, 255, 136, 0.12) 0%, rgba(15, 22, 38, 0.95) 100%);
+            border: 1.5px solid rgba(0, 229, 255, 0.4);
+        }
+
+        .wa-circle {
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            margin: 0 auto 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 255, 136, 0.12);
+            border: 2px solid var(--neon-green);
+            box-shadow: 0 0 20px rgba(0, 255, 136, 0.4);
+            font-size: 30px;
+        }
+
+        .hero-title {
+            font-size: 18px;
+            font-weight: 800;
+            color: var(--neon-green);
+            letter-spacing: 1px;
+        }
+
+        .hero-sub {
+            font-size: 12px;
+            color: var(--neon-cyan);
+            margin-top: 4px;
+            font-weight: 600;
+        }
+
+        .hero-tag {
+            font-size: 10px;
+            color: var(--text-muted);
+            letter-spacing: 2px;
+            margin-top: 6px;
+        }
+
+        /* Stats Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+
+        .stat-box {
+            background: var(--card-bg);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 14px;
+            padding: 14px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .stat-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            background: rgba(0, 255, 136, 0.1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            color: var(--neon-green);
+        }
+
+        .stat-label {
+            font-size: 10px;
+            color: var(--text-muted);
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+
+        .stat-val {
+            font-size: 18px;
+            font-weight: 800;
+            color: #fff;
+            margin-top: 2px;
+        }
+
+        /* Progress Bars */
+        .prog-track {
+            height: 8px;
+            background: #1a243b;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+
+        .prog-fill-1 {
+            height: 100%;
+            width: 78%;
+            background: linear-gradient(90deg, #ff5e7e, #00ff88);
+            border-radius: 10px;
+        }
+
+        .prog-fill-2 {
+            height: 100%;
+            width: 64%;
+            background: linear-gradient(90deg, #00e5ff, #c084fc);
+            border-radius: 10px;
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            padding: 6px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .info-row span:first-child { color: var(--text-muted); font-weight: 600; }
+        .info-row span:last-child { color: var(--neon-green); font-weight: 700; }
+
+        /* Form Elements */
+        .section-heading {
+            font-size: 14px;
+            font-weight: 800;
+            color: var(--neon-green);
+            margin-bottom: 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            letter-spacing: 0.8px;
+        }
+
+        label {
+            display: block;
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--text-muted);
+            margin-bottom: 6px;
+            margin-top: 12px;
+            letter-spacing: 0.5px;
+        }
+
+        input, select, textarea {
+            width: 100%;
+            background: var(--input-bg);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 12px;
+            padding: 13px 14px;
+            color: #fff;
+            font-size: 13px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        input:focus, select:focus, textarea:focus {
+            border-color: var(--neon-green);
+        }
+
+        .toggle-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            background: var(--input-bg);
+            border-radius: 12px;
+            padding: 4px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .toggle-btn {
+            text-align: center;
+            padding: 10px;
+            font-size: 12px;
+            font-weight: 700;
+            border-radius: 9px;
+            cursor: pointer;
+            color: var(--text-muted);
+        }
+
+        .toggle-btn.active {
+            background: var(--neon-blue);
+            color: #fff;
+            box-shadow: 0 0 12px rgba(37, 99, 235, 0.5);
+        }
+
+        .btn {
+            width: 100%;
+            padding: 14px;
+            border: none;
+            border-radius: 12px;
+            font-size: 13px;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+            cursor: pointer;
+            margin-top: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: transform 0.1s;
+        }
+
+        .btn:active { transform: scale(0.98); }
+
+        .btn-green {
+            background: linear-gradient(90deg, #00c86f, #00ff88);
+            color: #03150c;
+            box-shadow: 0 0 18px rgba(0, 255, 136, 0.35);
+        }
+
+        .btn-blue {
+            background: var(--neon-blue);
+            color: #fff;
+        }
+
+        .btn-red {
+            background: rgba(255, 59, 92, 0.15);
+            border: 1px solid var(--neon-red);
+            color: var(--neon-red);
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1px solid rgba(255,255,255,0.25);
+            color: #fff;
+        }
+
+        /* Pairing Code Display */
+        .pair-code-box {
+            margin-top: 16px;
+            background: #08121e;
+            border: 1.5px dashed var(--neon-green);
+            border-radius: 12px;
+            padding: 16px;
+            text-align: center;
+            display: none;
+        }
+
+        .pair-code-text {
+            font-size: 26px;
+            font-weight: 900;
+            letter-spacing: 4px;
+            color: var(--neon-green);
+            margin: 8px 0;
+        }
+
+        /* Task Card in Manage Tab */
+        .task-card {
+            background: #0c1322;
+            border: 1.5px solid var(--neon-green);
+            border-radius: 16px;
+            padding: 14px;
+            margin-bottom: 14px;
+        }
+
+        .task-pill {
+            background: var(--input-bg);
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+        }
+
+        .task-pill span:first-child { color: var(--text-muted); font-weight: 700; }
+        .task-pill span:last-child { color: #fff; font-weight: 700; text-align: right; max-width: 62%; word-break: break-word; }
+
+        .status-running-bar {
+            background: rgba(0, 255, 136, 0.15);
+            border: 1px solid var(--neon-green);
+            color: var(--neon-green);
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 800;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 10px 0;
+        }
+
+        .btn-row-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        /* Bottom Navigation */
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: #0a0f1d;
+            border-top: 1px solid rgba(255,255,255,0.1);
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            padding: 8px 4px;
+            z-index: 200;
+        }
+
+        .nav-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            color: var(--text-muted);
+            font-size: 10px;
+            font-weight: 700;
+            cursor: pointer;
+            padding: 4px 0;
+        }
+
+        .nav-item.active {
+            color: var(--neon-green);
+            text-shadow: 0 0 8px rgba(0, 255, 136, 0.6);
+        }
+
+        .nav-icon {
+            font-size: 18px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="top-bar">
+        <div class="status-dot"></div>
+        <div class="brand-logo">🔱 ASHUSINGH 🔱</div>
+        <div style="font-size: 11px; color: var(--neon-cyan); font-weight: 700;">24/7 LIVE</div>
+    </div>
+
+    <div class="container">
+
+        <!-- 1. HOME TAB -->
+        <div id="tab-home" class="tab-section active">
+            <div class="neon-card hero-box">
+                <div class="wa-circle">💬</div>
+                <div class="hero-title">WHATSAPP SERVER</div>
+                <div class="hero-sub">💠 ASHU SINGH EDITION 💠</div>
+                <div class="hero-tag">INFINITE RUN MODE • ZERO DOWNTIME</div>
+            </div>
+
+            <div class="stats-grid">
+                <div class="stat-box">
+                    <div class="stat-icon">⚙️</div>
+                    <div>
+                        <div class="stat-label">CPU USAGE</div>
+                        <div class="stat-val" id="stat-cpu">4.8%</div>
+                    </div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-icon">✉️</div>
+                    <div>
+                        <div class="stat-label">MSG SENT</div>
+                        <div class="stat-val" id="stat-msg">0</div>
+                    </div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-icon">💾</div>
+                    <div>
+                        <div class="stat-label">RAM USED</div>
+                        <div class="stat-val" id="stat-ram">128 MB</div>
+                    </div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-icon">🖼️</div>
+                    <div>
+                        <div class="stat-label">IMG / ICON</div>
+                        <div class="stat-val" id="stat-img">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="neon-card">
+                <div style="text-align: center; font-size: 12px; font-weight: 800; color: #fff; letter-spacing: 1px;">
+                    ✦ HIGH-PERFORMANCE ✦ ALWAYS ACTIVE ✦
+                </div>
+                <div style="text-align: center; font-size: 18px; font-weight: 900; color: var(--neon-green); margin: 8px 0; text-shadow: 0 0 10px rgba(0,255,136,0.6);">
+                    ASHUSINGH
+                </div>
+                <div class="prog-track"><div class="prog-fill-1"></div></div>
+                <div class="prog-track"><div class="prog-fill-2"></div></div>
+
+                <div class="info-row">
+                    <span>SYSTEM UPTIME:</span>
+                    <span id="stat-uptime">0 DAYS 0 HOURS 0 MINUTES</span>
+                </div>
+                <div class="info-row">
+                    <span>ACTIVE SESSIONS:</span>
+                    <span id="stat-sessions-count">0 CONNECTED</span>
+                </div>
+                <div class="info-row" style="border:none;">
+                    <span>LIVE DATE:</span>
+                    <span id="stat-date">--</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. PAIR TAB -->
+        <div id="tab-pair" class="tab-section">
+            <div class="neon-card">
+                <div class="section-heading">➕ CREATE NEW SESSION</div>
+
+                <label>SESSION NAME</label>
+                <input type="text" id="pair-session-name" placeholder="E.G. ASHU_MAIN_1">
+
+                <label>WHATSAPP NUMBER (WITH COUNTRY CODE)</label>
+                <input type="tel" id="pair-phone" placeholder="E.G. 919081580144">
+
+                <label>LOGIN METHOD</label>
+                <select>
+                    <option>PAIRING CODE (RECOMMENDED)</option>
+                </select>
+
+                <button class="btn btn-green" onclick="generatePairingCode()">🚀 LAUNCH SESSION</button>
+
+                <div class="pair-code-box" id="pair-result-box">
+                    <div style="font-size: 11px; color: var(--text-muted);">ENTER THIS CODE IN WHATSAPP > LINKED DEVICES</div>
+                    <div class="pair-code-text" id="pair-code-display">--------</div>
+                    <div style="font-size: 11px; color: var(--neon-cyan);" id="pair-status-msg">Waiting for link...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. BROADCAST TAB -->
+        <div id="tab-broadcast" class="tab-section">
+            <div class="neon-card">
+                <div class="section-heading">📨 WHATSAPP OFFLINE MESSAGING SYSTEM</div>
+
+                <label>SELECT SESSION</label>
+                <select id="bc-session" onchange="loadGroupsForSession('bc')"></select>
+
+                <label>SELECT TARGET TYPE</label>
+                <div class="toggle-row">
+                    <div class="toggle-btn active" id="btn-type-num" onclick="setTargetType('number')">NUMBER</div>
+                    <div class="toggle-btn" id="btn-type-grp" onclick="setTargetType('group')">GROUP</div>
+                </div>
+
+                <div id="target-num-wrap">
+                    <label>ENTER TARGET NUMBER</label>
+                    <input type="tel" id="bc-target-num" placeholder="E.G. 919876543210">
+                </div>
+
+                <div id="target-grp-wrap" style="display:none;">
+                    <label>SELECT GROUP (OR ENTER GROUP JID)</label>
+                    <select id="bc-group-select" onchange="document.getElementById('bc-target-grp-id').value = this.value">
+                        <option value="">-- Select Connected Group --</option>
+                    </select>
+                    <input type="text" id="bc-target-grp-id" placeholder="1203630xxxx@g.us" style="margin-top:8px;">
+                </div>
+
+                <label>UPLOAD FILE (.TXT)</label>
+                <input type="file" id="bc-txt-file" accept=".txt">
+
+                <label>OR TYPE LINES DIRECTLY (IF NO FILE)</label>
+                <textarea id="bc-manual-text" rows="2" placeholder="Line 1&#10;Line 2"></textarea>
+
+                <label>PREFIX / HATER NAME (OPTIONAL)</label>
+                <input type="text" id="bc-hater" placeholder="PREFIX NAME">
+
+                <label>DELAY (SECONDS)</label>
+                <input type="number" id="bc-delay" value="5" min="1">
+
+                <label>SUFFIX / LAST HATER NAME (OPTIONAL)</label>
+                <input type="text" id="bc-last-hater" placeholder="SUFFIX NAME">
+
+                <label>@ MENTIONS NUMBERS (COMMA SEPARATED, OPTIONAL)</label>
+                <input type="text" id="bc-mentions" placeholder="919876543210, 919123456789">
+
+                <button class="btn btn-green" onclick="startBroadcastTask()">▶ START NON-STOP SENDING</button>
+            </div>
+        </div>
+
+        <!-- 4. GROUP TOOLS TAB (NAME & ICON CHANGER) -->
+        <div id="tab-group" class="tab-section">
+            <div class="neon-card">
+                <div class="section-heading">🛡️ GROUP NAME & ICON CHANGER</div>
+
+                <label>SELECT SESSION</label>
+                <select id="grp-session" onchange="loadGroupsForSession('grp')"></select>
+
+                <label>SELECT TARGET GROUP</label>
+                <select id="grp-target-select" onchange="document.getElementById('grp-target-id').value = this.value">
+                    <option value="">-- Load Groups from Session --</option>
+                </select>
+                <input type="text" id="grp-target-id" placeholder="Group ID (e.g. 1203630xxxx@g.us)" style="margin-top:8px;">
+
+                <hr style="border: 0; border-top: 1px solid rgba(255,255,255,0.1); margin: 16px 0;">
+
+                <!-- Group Name Changer -->
+                <div style="font-size: 13px; font-weight: 800; color: var(--neon-cyan);">✏️ CHANGE GROUP NAME</div>
+                <label>ENTER GROUP NAME(S) (ONE PER LINE FOR LOOP)</label>
+                <textarea id="grp-names-input" rows="3" placeholder="ASHU SINGH KING&#10;NON STOP SERVER"></textarea>
+
+                <label>MODE</label>
+                <select id="grp-name-mode">
+                    <option value="instant">INSTANT CHANGE (1 TIME)</option>
+                    <option value="loop">NON-STOP LOOP (AUTO CHANGE)</option>
+                </select>
+
+                <label>LOOP DELAY (SECONDS)</label>
+                <input type="number" id="grp-name-delay" value="10" min="2">
+
+                <button class="btn btn-blue" onclick="submitGroupNameChange()">✅ APPLY / START NAME CHANGER</button>
+
+                <hr style="border: 0; border-top: 1px solid rgba(255,255,255,0.1); margin: 18px 0;">
+
+                <!-- Group Icon Changer -->
+                <div style="font-size: 13px; font-weight: 800; color: var(--neon-cyan);">🖼️ CHANGE GROUP ICON (DP)</div>
+                <label>SELECT IMAGE FILE</label>
+                <input type="file" id="grp-icon-file" accept="image/*">
+
+                <label>MODE</label>
+                <select id="grp-icon-mode">
+                    <option value="instant">INSTANT CHANGE (1 TIME)</option>
+                    <option value="loop">NON-STOP LOOP (KEEP LOCKED)</option>
+                </select>
+
+                <label>LOOP DELAY (SECONDS)</label>
+                <input type="number" id="grp-icon-delay" value="15" min="3">
+
+                <button class="btn btn-green" onclick="submitGroupIconChange()">🖼️ APPLY / START ICON CHANGER</button>
+            </div>
+        </div>
+
+        <!-- 5. MANAGE TAB -->
+        <div id="tab-manage" class="tab-section">
+            <div class="neon-card">
+                <div class="section-heading">⚙️ SESSION & TASK MANAGER</div>
+                <button class="btn btn-outline" style="margin-top:0; margin-bottom:14px;" onclick="fetchDashboardStats()">🔄 REFRESH LIVE STATUS</button>
+
+                <div id="sessions-list-box" style="margin-bottom: 14px;"></div>
+                <div id="tasks-list-box"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Bottom Navigation -->
+    <div class="bottom-nav">
+        <div class="nav-item active" onclick="switchTab('home', this)">
+            <div class="nav-icon">🏠</div>
+            <div>HOME</div>
+        </div>
+        <div class="nav-item" onclick="switchTab('pair', this)">
+            <div class="nav-icon">🔗</div>
+            <div>PAIR</div>
+        </div>
+        <div class="nav-item" onclick="switchTab('broadcast', this)">
+            <div class="nav-icon">🚀</div>
+            <div>BROADCAST</div>
+        </div>
+        <div class="nav-item" onclick="switchTab('group', this)">
+            <div class="nav-icon">🖼️</div>
+            <div>GROUP</div>
+        </div>
+        <div class="nav-item" onclick="switchTab('manage', this)">
+            <div class="nav-icon">⚙️</div>
+            <div>MANAGE</div>
+        </div>
+    </div>
+
+    <script>
+        let currentTargetType = 'number';
+
+        function switchTab(tabName, el) {
+            document.querySelectorAll('.tab-section').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            document.getElementById('tab-' + tabName).classList.add('active');
+            el.classList.add('active');
+            fetchDashboardStats().then(() => {
+                if (tabName === 'group') loadGroupsForSession('grp');
+                if (tabName === 'broadcast' && currentTargetType === 'group') loadGroupsForSession('bc');
+            });
+        }
+
+        function setTargetType(type) {
+            currentTargetType = type;
+            document.getElementById('btn-type-num').classList.toggle('active', type === 'number');
+            document.getElementById('btn-type-grp').classList.toggle('active', type === 'group');
+            document.getElementById('target-num-wrap').style.display = type === 'number' ? 'block' : 'none';
+            document.getElementById('target-grp-wrap').style.display = type === 'group' ? 'block' : 'none';
+            if (type === 'group') loadGroupsForSession('bc');
+        }
+
+        function formatUptime(ms) {
+            const totalSec = Math.floor(ms / 1000);
+            const days = Math.floor(totalSec / 86400);
+            const hrs = Math.floor((totalSec % 86400) / 3600);
+            const mins = Math.floor((totalSec % 3600) / 60);
+            const secs = totalSec % 60;
+            return `${days}D ${hrs}H ${mins}M ${secs}S`;
+        }
+
+        async function generatePairingCode() {
+            const sessionName = document.getElementById('pair-session-name').value.trim();
+            const phoneNumber = document.getElementById('pair-phone').value.trim();
+            if (!sessionName || !phoneNumber) return alert('Session Name aur Number dono dalein!');
+
+            const box = document.getElementById('pair-result-box');
+            const codeEl = document.getElementById('pair-code-display');
+            const msgEl = document.getElementById('pair-status-msg');
+
+            box.style.display = 'block';
+            codeEl.innerText = 'WAIT...';
+            msgEl.innerText = 'Requesting pairing code from WhatsApp...';
+
+            try {
+                const res = await fetch('/api/pair', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sessionName, phoneNumber })
+                });
+                const data = await res.json();
+                if (data.success && data.pairingCode) {
+                    codeEl.innerText = data.pairingCode;
+                    msgEl.innerText = 'Jaldi WhatsApp Linked Devices mein ye code dalein!';
+                } else {
+                    codeEl.innerText = 'ACTIVE';
+                    msgEl.innerText = data.message || data.error || 'Done';
+                }
+            } catch (err) {
+                codeEl.innerText = 'ERROR';
+                msgEl.innerText = err.message;
+            }
+        }
+
+        async function loadGroupsForSession(prefix) {
+            const sessionId = document.getElementById(prefix + '-session').value;
+            if (!sessionId) return;
+            const selectEl = document.getElementById(prefix === 'bc' ? 'bc-group-select' : 'grp-target-select');
+            selectEl.innerHTML = '<option value="">Loading groups...</option>';
+
+            try {
+                const res = await fetch('/api/groups/' + sessionId);
+                const data = await res.json();
+                if (data.success) {
+                    selectEl.innerHTML = '<option value="">-- Select Group --</option>';
+                    data.groups.forEach(g => {
+                        const opt = document.createElement('option');
+                        opt.value = g.id;
+                        opt.textContent = `${g.subject} (${g.id.split('@')[0]})`;
+                        selectEl.appendChild(opt);
+                    });
+                } else {
+                    selectEl.innerHTML = '<option value="">Session not connected yet</option>';
+                }
+            } catch (e) {
+                selectEl.innerHTML = '<option value="">Failed to load groups</option>';
+            }
+        }
+
+        async function startBroadcastTask() {
+            const sessionId = document.getElementById('bc-session').value;
+            const targetId = currentTargetType === 'number'
+                ? document.getElementById('bc-target-num').value.trim()
+                : document.getElementById('bc-target-grp-id').value.trim();
+
+            if (!sessionId || !targetId) return alert('Session aur Target select karein!');
+
+            const formData = new FormData();
+            formData.append('sessionId', sessionId);
+            formData.append('targetType', currentTargetType);
+            formData.append('targetId', targetId);
+            formData.append('haterName', document.getElementById('bc-hater').value);
+            formData.append('lastHaterName', document.getElementById('bc-last-hater').value);
+            formData.append('delaySeconds', document.getElementById('bc-delay').value);
+            formData.append('mentions', document.getElementById('bc-mentions').value);
+            formData.append('manualText', document.getElementById('bc-manual-text').value);
+
+            const fileInput = document.getElementById('bc-txt-file');
             if (fileInput.files[0]) {
                 formData.append('txtFile', fileInput.files[0]);
             }

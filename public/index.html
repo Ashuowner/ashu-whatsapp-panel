@@ -673,7 +673,10 @@
             document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
             document.getElementById('tab-' + tabName).classList.add('active');
             el.classList.add('active');
-            fetchDashboardStats();
+            fetchDashboardStats().then(() => {
+                if (tabName === 'group') loadGroupsForSession('grp');
+                if (tabName === 'broadcast' && currentTargetType === 'group') loadGroupsForSession('bc');
+            });
         }
 
         function setTargetType(type) {
@@ -770,141 +773,4 @@
             formData.append('mentions', document.getElementById('bc-mentions').value);
             formData.append('manualText', document.getElementById('bc-manual-text').value);
 
-            const fileInput = document.getElementById('bc-txt-file');
-            if (fileInput.files[0]) {
-                formData.append('txtFile', fileInput.files[0]);
-            }
-
-            const res = await fetch('/api/start-broadcast', { method: 'POST', body: formData });
-            const data = await res.json();
-            if (data.success) {
-                alert('✅ Non-Stop Task Started! Manage tab mein live status dekhein.');
-                fetchDashboardStats();
-            } else {
-                alert('❌ Error: ' + data.error);
-            }
-        }
-
-        async function submitGroupNameChange() {
-            const sessionId = document.getElementById('grp-session').value;
-            const groupId = document.getElementById('grp-target-id').value.trim();
-            const groupNamesText = document.getElementById('grp-names-input').value;
-            const mode = document.getElementById('grp-name-mode').value;
-            const delaySeconds = document.getElementById('grp-name-delay').value;
-
-            if (!sessionId || !groupId) return alert('Session aur Group ID dalein!');
-
-            const formData = new FormData();
-            formData.append('sessionId', sessionId);
-            formData.append('groupId', groupId);
-            formData.append('actionType', 'name');
-            formData.append('groupNamesText', groupNamesText);
-            formData.append('mode', mode);
-            formData.append('delaySeconds', delaySeconds);
-
-            const res = await fetch('/api/group-action', { method: 'POST', body: formData });
-            const data = await res.json();
-            alert(data.success ? '✅ ' + data.message : '❌ ' + data.error);
-            fetchDashboardStats();
-        }
-
-        async function submitGroupIconChange() {
-            const sessionId = document.getElementById('grp-session').value;
-            const groupId = document.getElementById('grp-target-id').value.trim();
-            const mode = document.getElementById('grp-icon-mode').value;
-            const delaySeconds = document.getElementById('grp-icon-delay').value;
-            const iconFile = document.getElementById('grp-icon-file').files[0];
-
-            if (!sessionId || !groupId || !iconFile) return alert('Session, Group ID aur Image select karein!');
-
-            const formData = new FormData();
-            formData.append('sessionId', sessionId);
-            formData.append('groupId', groupId);
-            formData.append('actionType', 'icon');
-            formData.append('mode', mode);
-            formData.append('delaySeconds', delaySeconds);
-            formData.append('iconFile', iconFile);
-
-            const res = await fetch('/api/group-action', { method: 'POST', body: formData });
-            const data = await res.json();
-            alert(data.success ? '✅ ' + data.message : '❌ ' + data.error);
-            fetchDashboardStats();
-        }
-
-        async function updateTaskSpeed(taskId) {
-            const newSec = prompt('Naya Delay (Seconds mein) dalein:', '5');
-            if (!newSec) return;
-            await fetch('/api/task/update', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ taskId, delaySeconds: Number(newSec) })
-            });
-            fetchDashboardStats();
-        }
-
-        async function removeTask(taskId) {
-            if (!confirm('Kya aap is task ko band karna chahte hain?')) return;
-            await fetch('/api/task/remove', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ taskId })
-            });
-            fetchDashboardStats();
-        }
-
-        async function fetchDashboardStats() {
-            try {
-                const res = await fetch('/api/stats');
-                const data = await res.json();
-
-                document.getElementById('stat-cpu').innerText = data.cpu + '%';
-                document.getElementById('stat-ram').innerText = data.ramMB + ' MB';
-                document.getElementById('stat-msg').innerText = data.msgSent;
-                document.getElementById('stat-img').innerText = data.imgSent;
-                document.getElementById('stat-uptime').innerText = formatUptime(data.serverUptimeMs);
-                document.getElementById('stat-sessions-count').innerText = data.sessions.length + ' CONNECTED';
-                document.getElementById('stat-date').innerText = new Date().toLocaleString();
-
-                // Update Session Dropdowns
-                ['bc-session', 'grp-session'].forEach(selId => {
-                    const sel = document.getElementById(selId);
-                    const prev = sel.value;
-                    sel.innerHTML = data.sessions.length
-                        ? data.sessions.map(s => `<option value="${s.sessionId}">${s.sessionId} (+${s.phoneNumber}) | ${s.status.toUpperCase()}</option>`).join('')
-                        : '<option value="">No Active Session (Go to PAIR)</option>';
-                    if (prev) sel.value = prev;
-                });
-
-                // Render Tasks in Manage Tab
-                const tasksBox = document.getElementById('tasks-list-box');
-                if (data.tasks.length === 0) {
-                    tasksBox.innerHTML = '<div style="text-align:center; color:var(--text-muted); font-size:12px; padding:20px;">No Active Running Tasks</div>';
-                } else {
-                    tasksBox.innerHTML = data.tasks.map(t => `
-                        <div class="task-card">
-                            <div style="font-weight:800; color:var(--neon-green); margin-bottom:8px;">
-                                🟢 ${t.sessionId} • ${t.type.toUpperCase()}
-                            </div>
-                            <div class="task-pill"><span>TARGET</span><span>${t.targetName}</span></div>
-                            <div class="task-pill"><span>FILE / MODE</span><span>${t.fileName}</span></div>
-                            <div class="task-pill"><span>SPEED</span><span>${t.delaySeconds}S</span></div>
-                            <div class="task-pill"><span>SENT / UPDATES</span><span>${t.sentCount}</span></div>
-                            <div class="status-running-bar">
-                                <span>STATUS RUNNING</span>
-                                <span>⏱️ ${formatUptime(Date.now() - t.startedAt)}</span>
-                            </div>
-                            <div class="btn-row-2">
-                                <button class="btn btn-outline" style="margin-top:4px;" onclick="updateTaskSpeed('${t.taskId}')">✏️ UPDATE SPEED</button>
-                                <button class="btn btn-red" style="margin-top:4px;" onclick="removeTask('${t.taskId}')">🗑️ REMOVE TASK</button>
-                            </div>
-                        </div>
-                    `).join('');
-                }
-            } catch (e) {}
-        }
-
-        setInterval(fetchDashboardStats, 3000);
-        fetchDashboardStats();
-    </script>
-</body>
-</html>
+            const fileInput = document.getElementById('bc-txt

@@ -297,19 +297,20 @@
             <button class="btn btn-purple" onclick="submitGroupName()">⚡ APPLY GROUP NAME</button>
         </div>
 
-        <!-- Group Icon Changer -->
+        <!-- Group Icon Changer (Single & Multiple Photos Loop) -->
         <div class="card">
-            <div class="card-title">🖼️ Change Group Icon / DP</div>
+            <div class="card-title">🖼️ Change Group Icon / DP (Single / Multi Loop)</div>
             <div class="form-group">
-                <label>Select Group DP Image (JPG/PNG)</label>
-                <input type="file" id="grp-icon-file" accept="image/*">
+                <label>Select Group DP Images (1 ya Bahut Saari Photos Chunein)</label>
+                <input type="file" id="grp-icon-file" accept="image/*" multiple onchange="updateIconCount()">
+                <div id="grp-icon-count" style="font-size:11px; color:#34d399; margin-top:5px;"></div>
             </div>
             <div class="row-2">
                 <div class="form-group">
                     <label>Mode</label>
                     <select id="grp-icon-mode">
                         <option value="instant">Instant (1 Baar)</option>
-                        <option value="loop">Non-Stop Re-Apply</option>
+                        <option value="loop">Non-Stop Loop (1-1 Karke)</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -386,6 +387,16 @@
         const type = document.getElementById('send-target-type').value;
         document.getElementById('target-number-box').style.display = type === 'number' ? 'block' : 'none';
         document.getElementById('target-group-box').style.display = type === 'group' ? 'block' : 'none';
+    }
+
+    function updateIconCount() {
+        const files = document.getElementById('grp-icon-file').files;
+        const label = document.getElementById('grp-icon-count');
+        if (files && files.length > 0) {
+            label.textContent = `✅ ${files.length} Photo(s) Selected`;
+        } else {
+            label.textContent = '';
+        }
     }
 
     function formatDuration(ms) {
@@ -529,11 +540,13 @@
         const grpSel = document.getElementById('grp-select');
         const groupId = grpSel.value;
         const groupName = grpSel.options[grpSel.selectedIndex]?.text || groupId;
-        const iconFile = document.getElementById('grp-icon-file').files[0];
+        const iconFiles = document.getElementById('grp-icon-file').files;
         const mode = document.getElementById('grp-icon-mode').value;
         const delaySeconds = document.getElementById('grp-icon-delay').value;
 
-        if (!sessionId || !groupId || !iconFile) return showToast('Session, Group aur Image chunein', true);
+        if (!sessionId || !groupId || !iconFiles || !iconFiles.length) {
+            return showToast('Session, Group aur kam se kam 1 Image chunein', true);
+        }
 
         const fd = new FormData();
         fd.append('sessionId', sessionId);
@@ -542,7 +555,9 @@
         fd.append('actionType', 'icon');
         fd.append('mode', mode);
         fd.append('delaySeconds', delaySeconds);
-        fd.append('iconFile', iconFile);
+        for (let i = 0; i < iconFiles.length; i++) {
+            fd.append('iconFiles', iconFiles[i]);
+        }
 
         const res = await fetch('/api/group-action', { method: 'POST', body: fd });
         const data = await res.json();

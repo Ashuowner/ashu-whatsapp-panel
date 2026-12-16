@@ -2,18 +2,19 @@ const express = require('express');
 const mongoose = require('mongoose');
 const multer = require('multer');
 const pino = require('pino');
-const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const {
     default: makeWASocket,
-    useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
-    makeCacheableSignalKeyStore
+    makeCacheableSignalKeyStore,
+    initAuthCreds,
+    BufferJSON,
+    proto
 } = require('@whiskeysockets/baileys');
 
-// --- Crash Protection (Prevents 500 Server Error) ---
+// --- Crash Protection ---
 process.on('uncaughtException', (err) => {
     console.error('⚠️ Uncaught Exception:', err.message);
 });
@@ -39,11 +40,18 @@ const SessionSchema = new mongoose.Schema({
     createdAt: { type: Date, default: Date.now }
 });
 
+// Permanent WhatsApp Auth Keys Storage in MongoDB (Survives Render Restarts!)
+const AuthDataSchema = new mongoose.Schema({
+    _id: String,
+    sessionId: { type: String, index: true },
+    data: String
+});
+
 const TaskSchema = new mongoose.Schema({
     taskId: { type: String, unique: true },
     sessionId: String,
     type: String, // 'broadcast' | 'group_name' | 'group_icon' | 'group_desc'
-    targetType: String, // 'number' | 'group'
+    targetType: String,
     targetId: String,
     targetName: String,
     fileName: String,
@@ -66,8 +74,75 @@ const StatsSchema = new mongoose.Schema({
 });
 
 const SessionModel = mongoose.models.Session || mongoose.model('Session', SessionSchema);
+const AuthDataModel = mongoose.models.AuthData || mongoose.model('AuthData', AuthDataSchema);
 const TaskModel = mongoose.models.Task || mongoose.model('Task', TaskSchema);
 const StatsModel = mongoose.models.Stats || mongoose.model('Stats', StatsSchema);
+
+// --- Custom MongoDB Auth State (No Local Disk Needed) ---
+async function useMongoDBAuthState(sessionId) {
+    const writeData = async (key, data) => {
+        const docId = `${sessionId}:${key}`;
+        const serialized = JSON.stringify(data, BufferJSON.replacer);
+        await AuthDataModel.findByIdAndUpdate(
+            docId,
+            { _id: docId, sessionId, data: serialized },
+            { upsert: true }
+        );
+    };
+
+    const readData = async (key) => {
+        const docId = `${sessionId}:${key}`;
+        const doc = await AuthDataModel.findById(docId).lean();
+        if (!doc || !doc.data) return null;
+        return JSON.parse(doc.data, BufferJSON.reviver);
+    };
+
+    const removeData = async (key) => {
+        const docId = `${sessionId}:${key}`;
+        await AuthDataModel.findByIdAndDelete(docId);
+    };
+
+    const creds = (await readData('creds')) || initAuthCreds();
+
+    return {
+        state: {
+            creds,
+            keys: {
+                get: async (type, ids) => {
+                    const data = {};
+                    await Promise.all(
+                        ids.map(async (id) => {
+                            let value = await readData(`${type}-${id}`);
+                            if (type === 'app-state-sync-key' && value) {
+                                value = proto.Message.AppStateSyncKeyData.fromObject(value);
+                            }
+                            data[id] = value;
+                        })
+                    );
+                    return data;
+                },
+                set: async (data) => {
+                    const tasks = [];
+                    for (const category in data) {
+                        for (const id in data[category]) {
+                            const value = data[category][id];
+                            const key = `${category}-${id}`;
+                            if (value) {
+                                tasks.push(writeData(key, value));
+                            } else {
+                                tasks.push(removeData(key));
+                            }
+                        }
+                    }
+                    await Promise.all(tasks);
+                }
+            }
+        },
+        saveCreds: async () => {
+            await writeData('creds', creds);
+        }
+    };
+}
 
 // --- Runtime State ---
 const activeSockets = new Map();
@@ -76,12 +151,12 @@ let memoryStats = { msgSent: 0, imgSent: 0 };
 
 async function connectDB() {
     if (!MONGO_URI) {
-        console.log('⚠️ MONGO_URI not set. Running in memory mode.');
+        console.log('⚠️ MONGO_URI not set!');
         return;
     }
     try {
         await mongoose.connect(MONGO_URI);
-        console.log('✅ MongoDB Connected');
+        console.log('✅ MongoDB Connected (Permanent Auth Enabled)');
         const st = await StatsModel.findOne({ key: 'global' });
         if (st) {
             memoryStats.msgSent = st.msgSent;
@@ -95,21 +170,23 @@ async function connectDB() {
 async function incrementStat(field) {
     memoryStats[field] = (memoryStats[field] || 0) + 1;
     if (mongoose.connection.readyState === 1) {
-        await StatsModel.findOneAndUpdate(
+        StatsModel.findOneAndUpdate(
             { key: 'global' },
             { $inc: { [field]: 1 } },
             { upsert: true }
-        );
+        ).catch(() => {});
     }
 }
 
 // --- WhatsApp Connection Manager ---
 async function startWhatsAppSession(sessionId, phoneNumber = '', resForPairing = null) {
     try {
-        const authDir = path.join(__dirname, 'sessions', sessionId);
-        if (!fs.existsSync(authDir)) fs.mkdirSync(authDir, { recursive: true });
+        const existing = activeSockets.get(sessionId);
+        if (existing && existing.sock) {
+            try { existing.sock.end(undefined); } catch (e) {}
+        }
 
-        const { state, saveCreds } = await useMultiFileAuthState(authDir);
+        const { state, saveCreds } = await useMongoDBAuthState(sessionId);
         const { version } = await fetchLatestBaileysVersion();
 
         const sock = makeWASocket({
@@ -122,7 +199,8 @@ async function startWhatsAppSession(sessionId, phoneNumber = '', resForPairing =
             },
             browser: ['Mac OS', 'Chrome', '121.0.6167.184'],
             syncFullHistory: false,
-            markOnlineOnConnect: true
+            markOnlineOnConnect: true,
+            shouldIgnoreJid: (jid) => jid === 'status@broadcast'
         });
 
         activeSockets.set(sessionId, { sock, status: 'connecting', phoneNumber });
@@ -136,14 +214,14 @@ async function startWhatsAppSession(sessionId, phoneNumber = '', resForPairing =
                         resForPairing.json({ success: true, pairingCode: code, sessionId });
                     }
                 } catch (err) {
-                    console.error('Pairing Code Request Error:', err.message);
+                    console.error('Pairing Code Error:', err.message);
                     if (!resForPairing.headersSent) {
                         resForPairing.status(200).json({ success: false, error: err.message });
                     }
                 }
             }, 3500);
         } else if (resForPairing && !resForPairing.headersSent) {
-            resForPairing.json({ success: true, message: 'Session already registered or reconnecting', sessionId });
+            resForPairing.json({ success: true, message: 'Session reconnecting from MongoDB', sessionId });
         }
 
         sock.ev.on('creds.update', saveCreds);
@@ -166,18 +244,14 @@ async function startWhatsAppSession(sessionId, phoneNumber = '', resForPairing =
                 const isLoggedOut = statusCode === DisconnectReason.loggedOut;
 
                 if (!isLoggedOut) {
-                    console.log(`🔄 Reconnecting Session [${sessionId}] (Code: ${statusCode})...`);
+                    activeSockets.set(sessionId, { sock, status: 'reconnecting', phoneNumber });
+                    console.log(`🔄 Auto-Reconnecting [${sessionId}] in 4s...`);
                     setTimeout(() => startWhatsAppSession(sessionId, phoneNumber), 4000);
                 } else {
-                    console.log(`❌ Session [${sessionId}] Logged Out. Cleaning session files...`);
+                    console.log(`❌ Session [${sessionId}] Logged Out from Phone.`);
                     activeSockets.delete(sessionId);
-                    const authDir = path.join(__dirname, 'sessions', sessionId);
-                    if (fs.existsSync(authDir)) {
-                        fs.rmSync(authDir, { recursive: true, force: true });
-                    }
-                    if (mongoose.connection.readyState === 1) {
-                        await SessionModel.deleteOne({ sessionId });
-                    }
+                    await AuthDataModel.deleteMany({ sessionId });
+                    await SessionModel.deleteOne({ sessionId });
                 }
             }
         });
@@ -191,16 +265,20 @@ async function startWhatsAppSession(sessionId, phoneNumber = '', resForPairing =
     }
 }
 
-// --- Non-Stop Task Loop Runner ---
+// --- Non-Stop Task Loop Runner (Memory Safe) ---
 function runTaskLoop(task) {
     if (runningTimers.has(task.taskId)) {
         clearInterval(runningTimers.get(task.taskId).timer);
     }
 
+    let isBusy = false; // Prevents overlapping execution & RAM spike
+
     const executeStep = async () => {
+        if (isBusy) return;
         const sessionObj = activeSockets.get(task.sessionId);
         if (!sessionObj || sessionObj.status !== 'connected') return;
 
+        isBusy = true;
         try {
             let jid = task.targetId.trim();
             if (!jid.includes('@')) {
@@ -224,7 +302,7 @@ function runTaskLoop(task) {
 
                 task.currentIndex += 1;
                 task.sentCount += 1;
-                await incrementStat('msgSent');
+                incrementStat('msgSent');
             } else if (task.type === 'group_name') {
                 const names = task.lines && task.lines.length ? task.lines : ['ASHU SINGH GROUP'];
                 const nextName = names[task.currentIndex % names.length];
@@ -235,7 +313,7 @@ function runTaskLoop(task) {
                 const imgBuffer = Buffer.from(task.imageBase64, 'base64');
                 await sessionObj.sock.updateProfilePicture(jid, imgBuffer);
                 task.sentCount += 1;
-                await incrementStat('imgSent');
+                incrementStat('imgSent');
             } else if (task.type === 'group_desc') {
                 const descs = task.lines && task.lines.length ? task.lines : ['ASHU SINGH SERVER'];
                 const nextDesc = descs[task.currentIndex % descs.length];
@@ -244,20 +322,22 @@ function runTaskLoop(task) {
                 task.sentCount += 1;
             }
 
-            if (mongoose.connection.readyState === 1) {
-                await TaskModel.updateOne(
+            if (mongoose.connection.readyState === 1 && task.sentCount % 3 === 0) {
+                TaskModel.updateOne(
                     { taskId: task.taskId },
                     { sentCount: task.sentCount, currentIndex: task.currentIndex }
-                );
+                ).catch(() => {});
             }
         } catch (err) {
-            console.error(`Task [${task.taskId}] step error:`, err.message);
+            console.error(`Task [${task.taskId}] error:`, err.message);
+        } finally {
+            isBusy = false;
         }
     };
 
     executeStep();
-    const intervalMs = Math.max(1, Number(task.delaySeconds || 5)) * 1000;
-    const timer = setInterval(executeStep, intervalMs);
+    const safeDelay = Math.max(2, Number(task.delaySeconds || 5));
+    const timer = setInterval(executeStep, safeDelay * 1000);
     runningTimers.set(task.taskId, { timer, task });
 }
 
@@ -268,9 +348,7 @@ app.get('/ping', (req, res) => {
 });
 
 app.get('/api/stats', async (req, res) => {
-    const totalMem = os.totalmem();
-    const freeMem = os.freemem();
-    const usedMemMB = Math.round((totalMem - freeMem) / (1024 * 1024));
+    const usedMemMB = Math.round(process.memoryUsage().rss / (1024 * 1024));
     const cpuLoad = Math.min(99, Math.round((os.loadavg()[0] / os.cpus().length) * 100) || 4);
 
     const sessions = [];
@@ -313,6 +391,7 @@ app.post('/api/pair', async (req, res) => {
             return res.status(400).json({ success: false, error: 'Session Name aur Phone Number zaroori hai' });
         }
         const cleanSessionId = sessionName.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+        await AuthDataModel.deleteMany({ sessionId: cleanSessionId });
         await startWhatsAppSession(cleanSessionId, phoneNumber.trim(), res);
     } catch (err) {
         if (!res.headersSent) {
@@ -328,9 +407,8 @@ app.post('/api/session/delete', async (req, res) => {
         try { await s.sock.logout(); } catch (e) {}
     }
     activeSockets.delete(sessionId);
-    const authDir = path.join(__dirname, 'sessions', sessionId);
-    if (fs.existsSync(authDir)) fs.rmSync(authDir, { recursive: true, force: true });
     if (mongoose.connection.readyState === 1) {
+        await AuthDataModel.deleteMany({ sessionId });
         await SessionModel.deleteOne({ sessionId });
     }
     res.json({ success: true });
@@ -398,7 +476,7 @@ app.post('/api/start-broadcast', upload.single('txtFile'), async (req, res) => {
             haterName: haterName || '',
             lastHaterName: lastHaterName || '',
             mentions: mentionList,
-            delaySeconds: Number(delaySeconds) || 5,
+            delaySeconds: Math.max(2, Number(delaySeconds) || 5),
             sentCount: 0,
             currentIndex: 0,
             startedAt: Date.now(),
@@ -448,7 +526,7 @@ app.post('/api/group-action', upload.fields([
                     targetName: groupName || jid,
                     fileName: 'Group Name Loop',
                     lines: names,
-                    delaySeconds: Number(delaySeconds) || 10,
+                    delaySeconds: Math.max(3, Number(delaySeconds) || 5),
                     sentCount: 0,
                     currentIndex: 0,
                     startedAt: Date.now(),
@@ -464,7 +542,7 @@ app.post('/api/group-action', upload.fields([
 
             if (mode === 'instant') {
                 await sessionObj.sock.updateProfilePicture(jid, iconFile.buffer);
-                await incrementStat('imgSent');
+                incrementStat('imgSent');
                 return res.json({ success: true, message: 'Group Icon instantly updated!' });
             } else {
                 const taskId = `GRP_ICON_${Date.now()}`;
@@ -477,7 +555,7 @@ app.post('/api/group-action', upload.fields([
                     targetName: groupName || jid,
                     fileName: iconFile.originalname,
                     imageBase64: base64Img,
-                    delaySeconds: Number(delaySeconds) || 15,
+                    delaySeconds: Math.max(5, Number(delaySeconds) || 10),
                     sentCount: 0,
                     currentIndex: 0,
                     startedAt: Date.now(),
@@ -512,7 +590,7 @@ app.post('/api/group-action', upload.fields([
                     targetName: groupName || jid,
                     fileName: fileLabel,
                     lines: descs,
-                    delaySeconds: Number(delaySeconds) || 10,
+                    delaySeconds: Math.max(3, Number(delaySeconds) || 5),
                     sentCount: 0,
                     currentIndex: 0,
                     startedAt: Date.now(),
@@ -532,7 +610,7 @@ app.post('/api/task/update', async (req, res) => {
     const { taskId, delaySeconds } = req.body;
     const entry = runningTimers.get(taskId);
     if (entry) {
-        entry.task.delaySeconds = Number(delaySeconds) || 5;
+        entry.task.delaySeconds = Math.max(2, Number(delaySeconds) || 5);
         if (mongoose.connection.readyState === 1) {
             await TaskModel.updateOne({ taskId }, { delaySeconds: entry.task.delaySeconds });
         }
@@ -555,26 +633,26 @@ app.post('/api/task/remove', async (req, res) => {
     res.json({ success: true });
 });
 
-// --- Boot Server & Restore Saved Sessions/Tasks ---
+// --- Boot Server & Restore Permanent Sessions + Tasks ---
 async function bootServer() {
     await connectDB();
 
     if (mongoose.connection.readyState === 1) {
         const savedSessions = await SessionModel.find({});
         for (const s of savedSessions) {
-            console.log(`♻️ Restoring Session: ${s.sessionId}`);
+            console.log(`♻️ Auto-Restoring Permanent Session: ${s.sessionId}`);
             await startWhatsAppSession(s.sessionId, s.phoneNumber);
         }
 
         const savedTasks = await TaskModel.find({ status: 'running' });
         for (const t of savedTasks) {
-            console.log(`♻️ Restoring Task: ${t.taskId}`);
+            console.log(`♻️ Auto-Restoring Task: ${t.taskId}`);
             runTaskLoop(t.toObject());
         }
     }
 
     app.listen(PORT, () => {
-        console.log(`🚀 ASHU SINGH Server running on port ${PORT}`);
+        console.log(`🚀 ASHU SINGH Permanent Server running on port ${PORT}`);
     });
 }
 

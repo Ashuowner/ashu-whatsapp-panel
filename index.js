@@ -13,6 +13,14 @@ const {
     makeCacheableSignalKeyStore
 } = require('@whiskeysockets/baileys');
 
+// --- Crash Protection (Prevents 500 Server Error) ---
+process.on('uncaughtException', (err) => {
+    console.error('⚠️ Uncaught Exception:', err.message);
+});
+process.on('unhandledRejection', (err) => {
+    console.error('⚠️ Unhandled Rejection:', err?.message || err);
+});
+
 const app = express();
 const upload = multer({ storage: multer.memoryStorage() });
 const PORT = process.env.PORT || 3000;
@@ -35,8 +43,8 @@ const SessionSchema = new mongoose.Schema({
 const TaskSchema = new mongoose.Schema({
     taskId: { type: String, unique: true },
     sessionId: String,
-    type: { type: String, default: 'message' }, // 'message', 'group_name', 'group_icon'
-    targetType: String, // 'number' or 'group'
+    type: { type: String, default: 'message' },
+    targetType: String,
     targetId: String,
     targetName: String,
     lines: [String],
@@ -75,11 +83,15 @@ async function connectDB() {
 }
 
 // --- Helper: Custom Mongo Auth State ---
-async function useMongoAuthState(sessionId) {
+async function useMongoAuthState(sessionId, forceFresh = false) {
     const authDir = path.join(__dirname, 'sessions', sessionId);
+
+    if (forceFresh && fs.existsSync(authDir)) {
+        fs.rmSync(authDir, { recursive: true, force: true });
+    }
     if (!fs.existsSync(authDir)) fs.mkdirSync(authDir, { recursive: true });
 
-    if (mongoose.connection.readyState === 1) {
+    if (!forceFresh && mongoose.connection.readyState === 1) {
         const saved = await SessionModel.findOne({ sessionId });
         if (saved && saved.creds) {
             fs.writeFileSync(path.join(authDir, 'creds.json'), JSON.stringify(saved.creds));
@@ -109,81 +121,105 @@ async function useMongoAuthState(sessionId) {
 }
 
 // --- Start WhatsApp Session ---
-async function startWhatsAppSession(sessionId, phoneNumber = null, resForPairing = null) {
-    const { state, saveCreds } = await useMongoAuthState(sessionId);
-    const { version } = await fetchLatestBaileysVersion();
-
-    const sock = makeWASocket({
-        version,
-        logger: pino({ level: 'silent' }),
-        printQRInTerminal: false,
-        auth: {
-            creds: state.creds,
-            keys: makeCacheableSignalKeyStore(state.keys, pino({ level: 'silent' }))
-        },
-        browser: ['ASHU SINGH SERVER', 'Chrome', '120.0.0'],
-        syncFullHistory: false,
-        markOnlineOnConnect: true
-    });
-
-    activeSockets.set(sessionId, { sock, phoneNumber, status: 'connecting' });
-
-    if (phoneNumber && !sock.authState.creds.registered) {
-        setTimeout(async () => {
-            try {
-                const cleanNum = phoneNumber.replace(/[^0-9]/g, '');
-                const code = await sock.requestPairingCode(cleanNum);
-                if (resForPairing && !resForPairing.headersSent) {
-                    resForPairing.json({ success: true, pairingCode: code, sessionId });
-                }
-            } catch (err) {
-                if (resForPairing && !resForPairing.headersSent) {
-                    resForPairing.status(500).json({ success: false, error: err.message });
-                }
-            }
-        }, 3000);
-    } else if (resForPairing && !resForPairing.headersSent) {
-        resForPairing.json({ success: true, message: 'Session already registered', sessionId });
-    }
-
-    sock.ev.on('creds.update', saveCreds);
-
-    sock.ev.on('connection.update', async (update) => {
-        const { connection, lastDisconnect } = update;
-        if (connection === 'open') {
-            const userJid = sock.user?.id || '';
-            const connectedPhone = userJid.split(':')[0] || phoneNumber || 'Connected';
-            activeSockets.set(sessionId, { sock, phoneNumber: connectedPhone, status: 'connected' });
-            if (mongoose.connection.readyState === 1) {
-                await SessionModel.findOneAndUpdate(
-                    { sessionId },
-                    { phoneNumber: connectedPhone, status: 'connected' },
-                    { upsert: true }
-                );
-            }
-            console.log(`✅ Session [${sessionId}] Connected (${connectedPhone})`);
-        } else if (connection === 'close') {
-            const reason = lastDisconnect?.error?.output?.statusCode;
-            if (reason !== DisconnectReason.loggedOut) {
-                console.log(`🔄 Reconnecting Session [${sessionId}]...`);
-                setTimeout(() => startWhatsAppSession(sessionId, phoneNumber), 4000);
-            } else {
-                console.log(`❌ Session [${sessionId}] Logged Out.`);
-                activeSockets.delete(sessionId);
-                if (mongoose.connection.readyState === 1) {
-                    await SessionModel.deleteOne({ sessionId });
-                }
-            }
+async function startWhatsAppSession(sessionId, phoneNumber = null, resForPairing = null, forceFresh = false) {
+    try {
+        // Close existing socket if re-pairing same sessionId
+        const existing = activeSockets.get(sessionId);
+        if (existing && existing.sock) {
+            try { existing.sock.end(); } catch (e) {}
+            activeSockets.delete(sessionId);
         }
-    });
 
-    return sock;
+        const { state, saveCreds } = await useMongoAuthState(sessionId, forceFresh);
+        const { version } = await fetchLatestBaileysVersion();
+
+        const sock = makeWASocket({
+            version,
+            logger: pino({ level: 'silent' }),
+            printQRInTerminal: false,
+            auth: {
+                creds: state.creds,
+                keys: makeCacheableSignalKeyStore(state.keys, pino({ level: 'silent' }))
+            },
+            browser: ['Ubuntu', 'Chrome', '20.0.04'],
+            syncFullHistory: false,
+            markOnlineOnConnect: false,
+            connectTimeoutMs: 60000,
+            defaultQueryTimeoutMs: 60000,
+            keepAliveIntervalMs: 25000
+        });
+
+        activeSockets.set(sessionId, { sock, phoneNumber, status: 'connecting' });
+
+        if (phoneNumber && !sock.authState.creds.registered) {
+            setTimeout(async () => {
+                try {
+                    const cleanNum = phoneNumber.replace(/[^0-9]/g, '');
+                    const code = await sock.requestPairingCode(cleanNum);
+                    if (resForPairing && !resForPairing.headersSent) {
+                        resForPairing.json({ success: true, pairingCode: code, sessionId });
+                    }
+                } catch (err) {
+                    console.error(`Pairing Code Error [${sessionId}]:`, err.message);
+                    if (resForPairing && !resForPairing.headersSent) {
+                        resForPairing.status(200).json({ success: false, error: 'Pairing failed: ' + err.message });
+                    }
+                }
+            }, 4000);
+        } else if (resForPairing && !resForPairing.headersSent) {
+            resForPairing.json({ success: true, message: 'Session already registered', sessionId });
+        }
+
+        sock.ev.on('creds.update', saveCreds);
+
+        sock.ev.on('connection.update', async (update) => {
+            const { connection, lastDisconnect } = update;
+            if (connection === 'open') {
+                const userJid = sock.user?.id || '';
+                const connectedPhone = userJid.split(':')[0] || phoneNumber || 'Connected';
+                activeSockets.set(sessionId, { sock, phoneNumber: connectedPhone, status: 'connected' });
+                if (mongoose.connection.readyState === 1) {
+                    await SessionModel.findOneAndUpdate(
+                        { sessionId },
+                        { phoneNumber: connectedPhone, status: 'connected' },
+                        { upsert: true }
+                    );
+                }
+                console.log(`✅ Session [${sessionId}] Connected (${connectedPhone})`);
+            } else if (connection === 'close') {
+                const statusCode = lastDisconnect?.error?.output?.statusCode;
+                const isLoggedOut = statusCode === DisconnectReason.loggedOut || statusCode === 401;
+
+                if (!isLoggedOut) {
+                    console.log(`🔄 Reconnecting Session [${sessionId}] (Code: ${statusCode})...`);
+                    setTimeout(() => startWhatsAppSession(sessionId, phoneNumber, null, false), 4000);
+                } else {
+                    console.log(`❌ Session [${sessionId}] Logged Out. Cleaning session files.`);
+                    activeSockets.delete(sessionId);
+                    const authDir = path.join(__dirname, 'sessions', sessionId);
+                    if (fs.existsSync(authDir)) {
+                        fs.rmSync(authDir, { recursive: true, force: true });
+                    }
+                    if (mongoose.connection.readyState === 1) {
+                        await SessionModel.deleteOne({ sessionId });
+                    }
+                }
+            }
+        });
+
+        return sock;
+    } catch (err) {
+        console.error(`Session Init Error [${sessionId}]:`, err.message);
+        if (resForPairing && !resForPairing.headersSent) {
+            resForPairing.status(200).json({ success: false, error: err.message });
+        }
+    }
 }
 
 // --- Non-Stop Task Loop Runner ---
 function runTaskLoop(task) {
     if (runningTimers.has(task.taskId)) {
-        clearInterval(runningTimers.get(task.taskId));
+        clearInterval(runningTimers.get(task.taskId).timer);
     }
 
     const executeStep = async () => {
@@ -304,7 +340,10 @@ app.post('/api/pair', async (req, res) => {
         return res.status(400).json({ success: false, error: 'Session name and phone number required' });
     }
     const cleanSession = sessionName.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-    await startWhatsAppSession(cleanSession, phoneNumber, res);
+    if (mongoose.connection.readyState === 1) {
+        await SessionModel.deleteOne({ sessionId: cleanSession });
+    }
+    await startWhatsAppSession(cleanSession, phoneNumber, res, true);
 });
 
 // 4. Fetch Connected Groups for a Session
@@ -478,10 +517,10 @@ async function bootServer() {
     await connectDB();
 
     if (mongoose.connection.readyState === 1) {
-        const savedSessions = await SessionModel.find({});
+        const savedSessions = await SessionModel.find({ status: 'connected' });
         for (const s of savedSessions) {
             console.log(`♻️ Restoring Session: ${s.sessionId}`);
-            await startWhatsAppSession(s.sessionId, s.phoneNumber);
+            await startWhatsAppSession(s.sessionId, s.phoneNumber, null, false);
         }
 
         const savedTasks = await TaskModel.find({ status: 'running' });

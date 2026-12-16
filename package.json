@@ -1,0 +1,16 @@
+{
+  "name": "ashu-whatsapp-panel",
+  "version": "1.0.0",
+  "description": "ASHU SINGH Non-Stop WhatsApp Automation Server",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.9",
+    "express": "^4.19.2",
+    "mongoose": "^8.5.1",
+    "multer": "^1.4.5-lts.1",
+    "pino": "^9.3.2"
+  }
+}
